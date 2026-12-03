@@ -37,7 +37,7 @@ if ((Test-Path $TodayRawLockPath) -and (-not $Force -or $IsCloudRunner)) {
             foreach ($el in @($chkRaw)) {
                 $rec = if ($null -ne $el -and $null -ne $el.PSObject.Properties['value']) { $el.value } else { $el }
                 foreach ($r in @($rec)) {
-                    if ($null -ne $r -and $r.date -eq $TodayDate -and [int]$r.daangnCarsCount -gt 0 -and [int]$r.kcarDirectCount -gt 0 -and [int]$r.encarPersonalCount -gt 0 -and [int]$r.kbDirectCount -gt 0) {
+                    if ($null -ne $r -and $r.date -eq $TodayDate -and [int]$r.daangnCarsCount -ge 20000 -and [int]$r.kcarDirectCount -gt 0 -and [int]$r.encarPersonalCount -gt 0 -and [int]$r.kbDirectCount -gt 0) {
                         if ($r.source -ne "cloud_geo_fallback") { $isKoreanAutoToday = $true }
                         if ($IsCloudRunner -or $r.source -ne "cloud_geo_fallback") {
                             $isCompleteToday = $true
@@ -883,11 +883,14 @@ $kbTurnoverPct = if ($kbDirectTotal -gt 0) { [math]::Round(($kbSoldToday / $kbDi
 # ==============================================================================
 # 5. VERIFY 4-PLATFORM COMPLETENESS & PERSIST SNAPSHOTS + RAW CSV/JSON
 # ==============================================================================
+$daangnSidoCount = @($daangnNormItems | ForEach-Object { $_.sido } | Select-Object -Unique).Count
+$isDaangnHealthy = ($daangnActiveSample -ge 5000 -and $daangnSidoCount -ge 12 -and $daangnTotal -ge 20000)
+
 $recordSource = "auto"
-if ($daangnTotal -le 0 -or $kcarTotalCount -le 0 -or $encarPersonalTotal -le 0 -or $kbDirectTotal -le 0) {
-    $countMsg = "Daangn=$daangnTotal, KCar=$kcarTotalCount, Encar=$encarPersonalTotal, KB=$kbDirectTotal"
-    if ($IsCloudRunner -and $daangnTotal -gt 0 -and $kcarTotalCount -gt 0) {
-        Write-Warning "[$Timestamp] Cloud datacenter IP blocked on ASN-filtered platform(s) ($countMsg). Saving live Daangn/KCar/KB counts and carrying forward latest verified Encar baseline so PC-OFF 08:00 AM update always succeeds!"
+if ((-not $isDaangnHealthy) -or $kcarTotalCount -le 0 -or $encarPersonalTotal -le 0 -or $kbDirectTotal -le 0) {
+    $countMsg = "Daangn=$daangnTotal (ActiveSample=$daangnActiveSample, Sido=$daangnSidoCount), KCar=$kcarTotalCount, Encar=$encarPersonalTotal, KB=$kbDirectTotal"
+    if ($IsCloudRunner -and $kcarTotalCount -gt 0) {
+        Write-Warning "[$Timestamp] Cloud datacenter IP blocked/throttled on ASN-filtered platform(s) ($countMsg). Carrying forward latest verified domestic baseline for blocked platform(s)!"
         $recordSource = "cloud_geo_fallback"
         $prevLatestRec = $null
         if (Test-Path $JsonPath) {
@@ -895,8 +898,8 @@ if ($daangnTotal -le 0 -or $kcarTotalCount -le 0 -or $encarPersonalTotal -le 0 -
                 $pArr = [System.IO.File]::ReadAllText($JsonPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
                 $flatP = @()
                 foreach ($el in @($pArr)) {
-                    if ($null -ne $el.PSObject.Properties['value']) { foreach ($s in @($el.value)) { if ($s.date) { $flatP += $s } } }
-                    elseif ($el.date) { $flatP += $el }
+                    if ($null -ne $el.PSObject.Properties['value']) { foreach ($s in @($el.value)) { if ($s.date -and [int]$s.daangnCarsCount -ge 20000) { $flatP += $s } } }
+                    elseif ($el.date -and [int]$el.daangnCarsCount -ge 20000) { $flatP += $el }
                 }
                 if ($flatP.Count -gt 0) { $prevLatestRec = @($flatP | Sort-Object date)[-1] }
             } catch {}
@@ -905,6 +908,43 @@ if ($daangnTotal -le 0 -or $kcarTotalCount -le 0 -or $encarPersonalTotal -le 0 -
         $prevCsvRows = @()
         if (Test-Path $prevLatestCsv) {
             try { $prevCsvRows = @(Import-Csv -Path $prevLatestCsv -Encoding UTF8) } catch {}
+        }
+
+        if ((-not $isDaangnHealthy) -and $null -ne $prevLatestRec) {
+            $platDaangnName = U "\uB2F9\uADFC\uC911\uACE0\uCC28"
+            $daangnNormItems.Clear()
+            for ($ri = $allRawVehicles.Count - 1; $ri -ge 0; $ri--) {
+                if ($allRawVehicles[$ri].platform -eq $platDaangnName) {
+                    $allRawVehicles.RemoveAt($ri)
+                }
+            }
+            $daangnTotal              = [int]$prevLatestRec.daangnCarsCount
+            $daangnSitemapRawCount    = [int]$prevLatestRec.daangnSitemapRawCount
+            $daangnAnchorTotal        = [int]$prevLatestRec.daangnAnchorTotal
+            $daangnAnchorActiveSample = [int]$prevLatestRec.daangnAnchorActiveSample
+            $daangnActiveSample       = [int]$prevLatestRec.daangnActiveSample
+            $daangnDomTotalEst        = [int]$prevLatestRec.daangnDomesticCount
+            $daangnImpTotalEst        = [int]$prevLatestRec.daangnImportedCount
+            $daangnOnSaleEst          = [int]$prevLatestRec.daangnOnSaleCount
+            $daangnTradedEst          = [int]$prevLatestRec.daangnTradedCount
+            $daangnNewToday           = 0
+            $daangnSoldToday          = 0
+            $daangnTurnoverPct        = 0
+            foreach ($pr in $prevCsvRows) {
+                $pv = @($pr.PSObject.Properties)
+                if ($pv.Count -ge 16 -and $pv[1].Value -eq $platDaangnName) {
+                    $row = [pscustomobject][ordered]@{
+                        collectedDate = $TodayDate; platform = $pv[1].Value; carId = $pv[2].Value; originType = $pv[3].Value
+                        manufacturer = $pv[4].Value; model = $pv[5].Value; fullTitle = $pv[6].Value; year = $pv[7].Value
+                        mileageKm = [int]($pv[8].Value -replace '[^\d]',''); priceManwon = [int]($pv[9].Value -replace '[^\d]','')
+                        priceBand = $pv[10].Value; region = $pv[11].Value; sido = ($pv[11].Value -split '\s+')[0]
+                        sellType = $pv[12].Value; status = $pv[13].Value; registeredAt = $pv[14].Value; url = $pv[15].Value
+                    }
+                    $daangnNormItems.Add($row)
+                    $allRawVehicles.Add($row)
+                }
+            }
+            $daangnPortfolio = Build-PortfolioSummary $daangnNormItems.ToArray()
         }
 
         if ($encarPersonalTotal -le 0 -and $null -ne $prevLatestRec) {
@@ -962,7 +1002,9 @@ if ($daangnTotal -le 0 -or $kcarTotalCount -le 0 -or $encarPersonalTotal -le 0 -
 }
 
 $utf8NoBomSnap = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllLines($daangnSitemapCsvPath, $smLines, $utf8Bom)
+if ($daangnSitemapIds.Count -gt 0) {
+    [System.IO.File]::WriteAllLines($daangnSitemapCsvPath, $smLines, $utf8Bom)
+}
 foreach ($sn in @($daangnSnap, $kcarSnap, $encarSnap, $kbSnap)) {
     if ($null -ne $sn -and $sn.Count -gt 0) {
         [System.IO.File]::WriteAllText($sn.TodaySnapPath, $sn.SnapJson, $utf8NoBomSnap)
