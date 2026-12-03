@@ -2,14 +2,10 @@ name: Daily 4-Platform C2C Competitor Tracker (Cloud 08:00 KST)
 
 on:
   schedule:
-    # ubuntu-latest 고속 러너 + 오전 08:00 전후 다중 분산 스케줄 (KST 06:41, 07:14, 07:37, 07:53, 08:07, 08:26)
-    # 첫 실행 성공 시 이후 스케줄은 10초 내 자동 스킵되어 중복 커밋이 발생하지 않습니다.
-    - cron: '41 21 * * *'
-    - cron: '14 22 * * *'
-    - cron: '37 22 * * *'
-    - cron: '53 22 * * *'
-    - cron: '7 23 * * *'
-    - cron: '26 23 * * *'
+    # 사무실 국내 IP 수집(08:00~08:50 KST) 이후 PC 전원 OFF/주말 대비 클라우드 백업 스케줄 (KST 09:20, 09:50)
+    # 국내 PC가 이미 정상 수집을 마친 날은 즉시 스킵하여 아침 대시보드 오염을 방지합니다.
+    - cron: '20 0 * * *'
+    - cron: '50 0 * * *'
   workflow_dispatch:
     inputs:
       force:
