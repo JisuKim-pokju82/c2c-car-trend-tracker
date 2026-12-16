@@ -295,5 +295,16 @@
         "kcarCount":  437,
         "encarCount":  0,
         "kbCount":  135
+    },
+    {
+        "date":  "2026-12-17",
+        "updatedAt":  "2026-12-17 08:21:19",
+        "rawCsvPath":  "raw_data/raw_vehicles_2026-12-17.csv",
+        "daangnUrlPath":  "raw_data/daangn_sitemap_urls_2026-12-17.csv",
+        "vehicleCount":  12266,
+        "daangnCount":  11691,
+        "kcarCount":  439,
+        "encarCount":  0,
+        "kbCount":  136
     }
 ]
