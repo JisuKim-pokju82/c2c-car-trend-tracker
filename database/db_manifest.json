@@ -133,7 +133,7 @@
   },
   {
     "date": "2026-11-28",
-    "updatedAt": "2026-12-23 15:02:01",
+    "updatedAt": "2026-12-24 15:06:49",
     "rawCsvPath": "raw_data/raw_vehicles_2026-11-28.csv",
     "daangnUrlPath": "raw_data/daangn_sitemap_urls_2026-11-28.csv",
     "vehicleCount": 3296,
@@ -144,7 +144,7 @@
   },
   {
     "date": "2026-11-29",
-    "updatedAt": "2026-12-23 15:02:01",
+    "updatedAt": "2026-12-24 15:06:49",
     "rawCsvPath": "raw_data/raw_vehicles_2026-11-29.csv",
     "daangnUrlPath": "raw_data/daangn_sitemap_urls_2026-11-29.csv",
     "vehicleCount": 3294,
@@ -414,6 +414,17 @@
     "vehicleCount": 12166,
     "daangnCount": 11592,
     "kcarCount": 451,
+    "encarCount": 0,
+    "kbCount": 123
+  },
+  {
+    "date": "2026-12-24",
+    "updatedAt": "2026-12-24 15:06:53",
+    "rawCsvPath": "raw_data/raw_vehicles_2026-12-24.csv",
+    "daangnUrlPath": "raw_data/daangn_sitemap_urls_2026-12-24.csv",
+    "vehicleCount": 12169,
+    "daangnCount": 11592,
+    "kcarCount": 454,
     "encarCount": 0,
     "kbCount": 123
   }
