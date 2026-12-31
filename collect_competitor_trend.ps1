@@ -301,24 +301,23 @@ function Build-PortfolioSummary([object[]]$items) {
 $allRawVehicles = New-Object System.Collections.Generic.List[object]
 
 # ==============================================================================
-# 1. DAANGN USED CARS (C2C Direct)
+# 1. DAANGN USED CARS (car.daangn.com - C2C Personal Direct Deal)
 # ==============================================================================
-Write-Host "1. Collecting Daangn Used Cars RAW & Sitemap..." -ForegroundColor Yellow
+Write-Host "1. Collecting Daangn Used Cars (car.daangn.com) C2C Personal Counts, Sitemap & Regional RAW..." -ForegroundColor Yellow
+$uaDaangn = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 $daangnSitemapIds = New-Object System.Collections.Generic.List[string]
 try {
-    $tempGz = Join-Path $TempDir "daangn_cars_sitemap_$($PID).xml.gz"
-    & $CurlBin -s -L --max-time 30 -A "Mozilla/5.0" "https://www.daangn.com/kr/cars/sitemap-detail.xml.gz" -o $tempGz
-    if (Test-Path $tempGz) {
-        $fs = [System.IO.File]::OpenRead($tempGz)
-        $gz = New-Object System.IO.Compression.GZipStream($fs, [System.IO.Compression.CompressionMode]::Decompress)
-        $sr = New-Object System.IO.StreamReader($gz, [System.Text.Encoding]::UTF8)
-        $xmlContent = $sr.ReadToEnd()
-        $sr.Close(); $gz.Close(); $fs.Close()
-        Remove-Item $tempGz -Force -ErrorAction SilentlyContinue
-        $locMatches = [regex]::Matches($xmlContent, '<loc>https://www\.daangn\.com/kr/cars/([^<]+?)/?</loc>')
-        foreach ($m in $locMatches) {
-            $daangnSitemapIds.Add($m.Groups[1].Value)
-        }
+    $smIndexXml = & $CurlBin -s -L --max-time 25 -A $uaDaangn "https://car.daangn.com/sitemap.xml"
+    $smSubUrls = @([regex]::Matches($smIndexXml, '<loc>(https://car\.daangn\.com/sitemap-articles-[^<]+)</loc>') | ForEach-Object { $_.Groups[1].Value })
+    foreach ($subUrl in $smSubUrls) {
+        try {
+            $subXml = & $CurlBin -s -L --max-time 30 -A $uaDaangn $subUrl
+            $locMatches = [regex]::Matches($subXml, '<loc>https://car\.daangn\.com/articles/([^<]+?)/?</loc>')
+            foreach ($m in $locMatches) {
+                $daangnSitemapIds.Add($m.Groups[1].Value)
+            }
+        } catch { Write-Warning "Daangn sub-sitemap error ($subUrl): $_" }
     }
 } catch { Write-Warning "Daangn sitemap error: $_" }
 
@@ -328,152 +327,141 @@ $utf8Bom = New-Object System.Text.UTF8Encoding($true)
 $smLines = New-Object System.Collections.Generic.List[string]
 $smLines.Add("collectedDate,slugId,decodedSlug,url")
 foreach ($slug in $daangnSitemapIds) {
-    $dec = [uri]::UnescapeDataString($slug)
-    $smLines.Add("$TodayDate,`"$slug`",`"$dec`",`"https://www.daangn.com/kr/cars/$slug/`"")
+    $smLines.Add("$TodayDate,`"$slug`",`"$slug`",`"https://car.daangn.com/articles/$slug`"")
 }
 
-# Collect Daangn Regional Hub Feeds across all 17 Provinces/Cities (46 Core Hubs)
-$daangnHubs = @(
-    # Seoul (8)
-    @{ id="6035"; sido=(U "\uC11C\uC6B8") }, @{ id="6128"; sido=(U "\uC11C\uC6B8") },
-    @{ id="6188"; sido=(U "\uC11C\uC6B8") }, @{ id="6052"; sido=(U "\uC11C\uC6B8") },
-    @{ id="6073"; sido=(U "\uC11C\uC6B8") }, @{ id="230";  sido=(U "\uC11C\uC6B8") },
-    @{ id="6216"; sido=(U "\uC11C\uC6B8") }, @{ id="355";  sido=(U "\uC11C\uC6B8") },
-    # Gyeonggi (11)
-    @{ id="1573"; sido=(U "\uACBD\uAE30") }, @{ id="1291"; sido=(U "\uACBD\uAE30") },
-    @{ id="1339"; sido=(U "\uACBD\uAE30") }, @{ id="4416"; sido=(U "\uACBD\uAE30") },
-    @{ id="4719"; sido=(U "\uACBD\uAE30") }, @{ id="1420"; sido=(U "\uACBD\uAE30") },
-    @{ id="1766"; sido=(U "\uACBD\uAE30") }, @{ id="4470"; sido=(U "\uACBD\uAE30") },
-    @{ id="4245"; sido=(U "\uACBD\uAE30") }, @{ id="11139"; sido=(U "\uACBD\uAE30") },
-    @{ id="4656"; sido=(U "\uACBD\uAE30") },
-    # Incheon (3)
-    @{ id="6543"; sido=(U "\uC778\uCC9C") }, @{ id="6519"; sido=(U "\uC778\uCC9C") },
-    @{ id="6541"; sido=(U "\uC778\uCC9C") },
-    # Busan (2)
-    @{ id="6026"; sido=(U "\uBD80\uC0B0") }, @{ id="5918"; sido=(U "\uBD80\uC0B0") },
-    # Daegu (2)
-    @{ id="5663"; sido=(U "\uB300\uAD6C") }, @{ id="817";  sido=(U "\uB300\uAD6C") },
-    # Daejeon (2)
-    @{ id="5793"; sido=(U "\uB300\uC804") }, @{ id="4238"; sido=(U "\uB300\uC804") },
-    # Gwangju & Jeonnam (3)
-    @{ id="1015"; sido=(U "\uAD11\uC8FC") }, @{ id="1051"; sido=(U "\uAD11\uC8FC") },
-    @{ id="6707"; sido=(U "\uC804\uB0A8") },
-    # Ulsan (1) & Sejong (1)
-    @{ id="1201"; sido=(U "\uC6B8\uC0B0") }, @{ id="6416"; sido=(U "\uC138\uC885") },
-    # Gangwon (2)
-    @{ id="1925"; sido=(U "\uAC15\uC6D0") }, @{ id="1898"; sido=(U "\uAC15\uC6D0") },
-    # Chungbuk (2) & Chungnam (2)
-    @{ id="7201"; sido=(U "\uCCAD\uBD81") }, @{ id="2134"; sido=(U "\uCCAD\uBD81") },
-    @{ id="2292"; sido=(U "\uCCAD\uB0A8") }, @{ id="2333"; sido=(U "\uCCAD\uB0A8") },
-    # Jeonbuk (1)
-    @{ id="6941"; sido=(U "\uC804\uBD81") },
-    # Gyeongbuk (2) & Gyeongnam (3)
-    @{ id="3121"; sido=(U "\uACBD\uBD81") }, @{ id="5209"; sido=(U "\uACBD\uBD81") },
-    @{ id="3478"; sido=(U "\uACBD\uB0A8") }, @{ id="4862"; sido=(U "\uACBD\uB0A8") },
-    @{ id="3662"; sido=(U "\uACBD\uB0A8") },
-    # Jeju (1)
-    @{ id="3835"; sido=(U "\uC81C\uC8FC") }
-)
-$daangnPostsMap = @{}
-foreach ($hub in $daangnHubs) {
-    try {
-        $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-        Invoke-WebRequest -Uri "https://www.daangn.com/kr/api/v1/regions/search-region" -Method Post -ContentType "application/json" -Body "{`"regionId`":`"$($hub.id)`"}" -WebSession $sess -UseBasicParsing -ErrorAction SilentlyContinue | Out-Null
-        $resp = Invoke-WebRequest -Uri "https://www.daangn.com/kr/search/cars/" -WebSession $sess -UseBasicParsing -ErrorAction SilentlyContinue
-        $stream = New-Object System.IO.StreamReader($resp.RawContentStream, [System.Text.Encoding]::UTF8)
-        $rawHtml = $stream.ReadToEnd()
-        $stream.Close()
-        $m = [regex]::Match($rawHtml, 'window\.__remixContext\s*=\s*(\{.*?\});\s*</script>')
-        if ($m.Success) {
-            $obj = $m.Groups[1].Value | ConvertFrom-Json
-            $posts = $obj.state.loaderData.'routes/kr.search.cars._index'.carPosts
-            foreach ($p in $posts) {
-                if ($p.id -and -not $daangnPostsMap.ContainsKey($p.id)) {
-                    $p | Add-Member -NotePropertyName "hubSido" -NotePropertyValue $hub.sido -Force
-                    $daangnPostsMap[$p.id] = $p
-                }
-            }
-        }
-    } catch {}
-}
-
-$prevDaangnStatusMap = @{}
-$hasPrevDaangnCsv = $false
-try {
-    $prevRawFiles = @(Get-ChildItem -Path $RawDir -Filter "raw_vehicles_20*.csv" -ErrorAction SilentlyContinue |
-        Where-Object { ($_.BaseName -replace '^raw_vehicles_', '') -lt $TodayDate } |
-        Sort-Object Name)
-    if ($prevRawFiles.Count -gt 0) {
-        $prevRawCsv = Import-Csv -Path $prevRawFiles[$prevRawFiles.Count - 1].FullName -Encoding UTF8
-        $platDaangnName = U "\uB2F9\uADFC\uC911\uACE0\uCC28"
-        foreach ($pr in $prevRawCsv) {
-            $pv = @($pr.PSObject.Properties)
-            if ($pv.Count -ge 14 -and $pv[1].Value -eq $platDaangnName -and $pv[2].Value) {
-                $prevDaangnStatusMap[[string]$pv[2].Value] = [string]$pv[13].Value
-                $hasPrevDaangnCsv = $true
-            }
+function Parse-DaangnCompanyCounts([string]$html) {
+    $compOrigin = @{}
+    foreach ($m in [regex]::Matches($html, '__typename:"AutoBeginsCompany",id:"([^"]+)",name:"([^"]+)"[^}]*companyOrigin:"([^"]+)"')) {
+        $compOrigin[$m.Groups[1].Value] = $m.Groups[3].Value
+    }
+    $tot = 0; $kor = 0; $imp = 0
+    foreach ($m in [regex]::Matches($html, '__typename:"SearchIntentCompany"([^}]+)\}')) {
+        $blk = $m.Groups[1].Value
+        $mc = [regex]::Match($blk, 'companyId:"([^"]+)"')
+        $mn = [regex]::Match($blk, 'count:(\d+)')
+        if ($mc.Success -and $mn.Success) {
+            $c = [int]$mn.Groups[1].Value
+            $tot += $c
+            if ($compOrigin[$mc.Groups[1].Value] -eq "KOREAN") { $kor += $c } else { $imp += $c }
         }
     }
-} catch {}
+    return @{ Total = $tot; Domestic = $kor; Imported = $imp }
+}
 
-$NowUtc = [DateTimeOffset]::UtcNow.UtcDateTime
-$Cutoff24hUtc = $NowUtc.AddHours(-24)
+$daangnAllOnSale = 0
+$daangnPersonalOnSale = 0; $daangnPersonalDom = 0; $daangnPersonalImp = 0
+try {
+    $htmlAll = & $CurlBin -s -L --max-time 25 -A $uaDaangn "https://car.daangn.com/search"
+    $allCntObj = Parse-DaangnCompanyCounts $htmlAll
+    $daangnAllOnSale = $allCntObj.Total
+
+    $htmlPers = & $CurlBin -s -L --max-time 25 -A $uaDaangn "https://car.daangn.com/search?sellers=GENERAL_USER"
+    $persCntObj = Parse-DaangnCompanyCounts $htmlPers
+    $daangnPersonalOnSale = $persCntObj.Total
+    $daangnPersonalDom    = $persCntObj.Domestic
+    $daangnPersonalImp    = $persCntObj.Imported
+} catch { Write-Warning "Daangn count fetch error: $_" }
+
+# Collect Daangn C2C Personal Listings across all 16 TradeRegions x Price Slices
+$daangnRegions = @(
+    @{ id="1";     sido=(U "\uC11C\uC6B8") },
+    @{ id="1256";  sido=(U "\uACBD\uAE30") },
+    @{ id="825";   sido=(U "\uC778\uCC9C") },
+    @{ id="1094";  sido=(U "\uB300\uC804") },
+    @{ id="1241";  sido=(U "\uC138\uC885") },
+    @{ id="2261";  sido=(U "\uCDA9\uB0A8") },
+    @{ id="2092";  sido=(U "\uCDA9\uBD81") },
+    @{ id="1873";  sido=(U "\uAC15\uC6D0") },
+    @{ id="451";   sido=(U "\uBD80\uC0B0") },
+    @{ id="675";   sido=(U "\uB300\uAD6C") },
+    @{ id="1179";  sido=(U "\uC6B8\uC0B0") },
+    @{ id="3464";  sido=(U "\uACBD\uB0A8") },
+    @{ id="3093";  sido=(U "\uACBD\uBD81") },
+    @{ id="13371"; sido=(U "\uC804\uB0A8") },
+    @{ id="2488";  sido=(U "\uC804\uBD81") },
+    @{ id="3811";  sido=(U "\uC81C\uC8FC") }
+)
+$priceSlices = @(
+    "",
+    "&priceMax=1000",
+    "&priceMin=1000&priceMax=2000",
+    "&priceMin=2000&priceMax=3000",
+    "&priceMin=3000"
+)
+
+$daangnPostsMap = @{}
+foreach ($reg in $daangnRegions) {
+    foreach ($psl in $priceSlices) {
+        try {
+            $u = "https://car.daangn.com/search?sellers=GENERAL_USER&regions=$($reg.id)$psl"
+            $rawHtml = & $CurlBin -s -L --max-time 20 -A $uaDaangn $u
+            if (-not $rawHtml) { continue }
+
+            $carDataMap = @{}
+            foreach ($cm in [regex]::Matches($rawHtml, '__id:"client:([^:]+):carData",__typename:"CarData",carName:"([^"]*)",displayCarName:"([^"]*)",modelYear:(\d+)')) {
+                $carDataMap[$cm.Groups[1].Value] = @{
+                    carName        = $cm.Groups[2].Value
+                    displayCarName = $cm.Groups[3].Value
+                    modelYear      = $cm.Groups[4].Value
+                }
+            }
+            foreach ($am in [regex]::Matches($rawHtml, '__id:"([^"]+)",__typename:"Article",id:"(\d+)",nodeId:"([^"]+)",status:"([^"]+)",price:(\d+|null),leaseRentalPrice:[^,]+,driveDistance:(\d+|null),regionDisplayName:"([^"]*)"')) {
+                $gid    = $am.Groups[1].Value
+                $nodeId = $am.Groups[3].Value
+                if (-not $nodeId -or $daangnPostsMap.ContainsKey($nodeId)) { continue }
+                $cd = $carDataMap[$gid]
+                $cName = if ($cd -and $cd.displayCarName) { $cd.displayCarName } elseif ($cd) { $cd.carName } else { "" }
+                $mYear = if ($cd) { $cd.modelYear } else { "" }
+                $prcVal = if ($am.Groups[5].Value -ne "null") { [int]$am.Groups[5].Value } else { 0 }
+                $kmVal  = if ($am.Groups[6].Value -ne "null") { [int]$am.Groups[6].Value } else { 0 }
+                $daangnPostsMap[$nodeId] = [pscustomobject]@{
+                    nodeId     = $nodeId
+                    status     = $am.Groups[4].Value
+                    price      = $prcVal
+                    mileage    = $kmVal
+                    regionName = $am.Groups[7].Value
+                    hubSido    = $reg.sido
+                    carName    = $cName
+                    modelYear  = $mYear
+                }
+            }
+        } catch {}
+    }
+}
 
 $daangnNormItems = New-Object System.Collections.Generic.List[object]
 $daangnSampleOnSale = 0; $daangnSampleReserved = 0; $daangnSampleTraded = 0
-$daangnSampleNew24h = 0; $daangnNewlyTraded24h = 0
 
 foreach ($p in $daangnPostsMap.Values) {
-    $cidClean = ($p.id -replace '^/kr/cars/|/$', '')
     $st = if ($p.status -eq 'ON_SALE') { $daangnSampleOnSale++; $KR_ONSALE }
           elseif ($p.status -eq 'RESERVED') { $daangnSampleReserved++; $KR_RESERVED }
           else { $daangnSampleTraded++; $KR_TRADED }
 
-    $isWithin24h = $false
-    if ($p.publishedAt) {
-        try {
-            $pubUtc = ([DateTimeOffset]::Parse([string]$p.publishedAt)).UtcDateTime
-            if ($pubUtc -ge $Cutoff24hUtc) {
-                $daangnSampleNew24h++
-                $isWithin24h = $true
-            }
-        } catch {
-            if ($p.publishedAt.StartsWith($TodayDate)) {
-                $daangnSampleNew24h++
-                $isWithin24h = $true
-            }
-        }
-    }
-    if ($st -eq $KR_TRADED) {
-        if (($hasPrevDaangnCsv -and $prevDaangnStatusMap.ContainsKey($cidClean) -and $prevDaangnStatusMap[$cidClean] -ne $KR_TRADED) -or $isWithin24h) {
-            $daangnNewlyTraded24h++
-        }
-    }
-
-    $cName = [string]$p.carData.carName
+    $cName = [string]$p.carName
     $ob = Get-OriginAndBrand "" $cName
-    $modelShort = ($cName -split '\s+')[0..([Math]::Min(1, ($cName -split '\s+').Count - 1))] -join ' '
+    $parts = @($cName -split '\s+')
+    $modelShort = if ($parts.Count -ge 2) { "$($parts[0]) $($parts[1])" } else { $cName }
     $prc = [int]$p.price
-    $sType = if ($p.type -eq 'LEASE') { $KR_LEASE } elseif ($p.type -eq 'RENTAL') { $KR_RENT } else { $KR_GENERAL }
 
     $row = [pscustomobject][ordered]@{
         collectedDate = $TodayDate
         platform      = (U "\uB2F9\uADFC\uC911\uACE0\uCC28")
-        carId         = $cidClean
+        carId         = [string]$p.nodeId
         originType    = $ob.Origin
         manufacturer  = $ob.Brand
         model         = $modelShort
         fullTitle     = $cName
-        year          = [string]$p.carData.modelYear
-        mileageKm     = [int]$p.driveDistance
+        year          = [string]$p.modelYear
+        mileageKm     = [int]$p.mileage
         priceManwon   = $prc
         priceBand     = Get-PriceBand $prc
-        region        = "$($p.hubSido) $($p.region.name)"
+        region        = "$($p.hubSido) $($p.regionName)".Trim()
         sido          = $p.hubSido
-        sellType      = $sType
+        sellType      = $KR_GENERAL
         status        = $st
-        registeredAt  = [string]$p.publishedAt
-        url           = "https://www.daangn.com$($p.href)"
+        registeredAt  = $TodayDate
+        url           = "https://car.daangn.com/articles/$($p.nodeId)"
     }
     $daangnNormItems.Add($row)
     $allRawVehicles.Add($row)
@@ -483,69 +471,20 @@ $daangnPortfolio = Build-PortfolioSummary $daangnNormItems.ToArray()
 $daangnSitemapRawCount = $daangnSitemapIds.Count
 $daangnSampleTotal = $daangnNormItems.Count
 $daangnActiveSample = $daangnSampleOnSale + $daangnSampleReserved
-$daangnOnSaleRatio = if ($daangnSampleTotal -gt 0) { $daangnActiveSample / [double]$daangnSampleTotal } else { 0.88 }
 
-# Daangn S3 sitemap-detail.xml.gz has Cache-Control max-age=604800 (weekly regeneration).
-# Anchor directly on weekly S3 refresh days; track daily live changes via 46-hub active sample on cached days.
-$prevDayRec = $null
-if (Test-Path $JsonPath) {
-    try {
-        $pRaw = [System.IO.File]::ReadAllText($JsonPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        $pList = @()
-        foreach ($el in @($pRaw)) {
-            if ($null -ne $el -and $null -ne $el.PSObject.Properties['value']) {
-                foreach ($s in @($el.value)) { if ($null -ne $s -and $s.date -and $s.date -lt $TodayDate) { $pList += $s } }
-            } elseif ($null -ne $el -and $el.date -and $el.date -lt $TodayDate) {
-                $pList += $el
-            }
-        }
-        if ($pList.Count -gt 0) { $prevDayRec = @($pList | Sort-Object date)[-1] }
-    } catch {}
-}
-
-$prevSmRaw = if ($null -ne $prevDayRec -and $null -ne $prevDayRec.PSObject.Properties['daangnSitemapRawCount'] -and [int]$prevDayRec.daangnSitemapRawCount -gt 0) {
-    [int]$prevDayRec.daangnSitemapRawCount
-} elseif ($null -ne $prevDayRec -and [int]$prevDayRec.daangnCarsCount -eq $daangnSitemapRawCount) {
-    $daangnSitemapRawCount
-} else { 0 }
-
-$daangnAnchorTotal = $daangnSitemapRawCount
+# Use exact car.daangn.com C2C personal seller counts (sellers=GENERAL_USER)
+$daangnTotal = $daangnPersonalOnSale
+$daangnAnchorTotal = $daangnPersonalOnSale
 $daangnAnchorActiveSample = $daangnActiveSample
+$daangnDomTotalEst = if ($daangnPersonalDom -gt 0) { $daangnPersonalDom } else { [int][math]::Round($daangnTotal * ($daangnPortfolio.domesticRatio / 100.0)) }
+$daangnImpTotalEst = if ($daangnPersonalImp -gt 0) { $daangnPersonalImp } else { $daangnTotal - $daangnDomTotalEst }
+$daangnOnSaleEst = $daangnTotal
+$daangnTradedEst = 0
 
-if ($null -eq $prevDayRec -or ($daangnSitemapRawCount -gt 0 -and $prevSmRaw -ne $daangnSitemapRawCount)) {
-    $daangnTotal = $daangnSitemapRawCount
-    $daangnAnchorTotal = $daangnSitemapRawCount
-    $daangnAnchorActiveSample = $daangnActiveSample
-} else {
-    $daangnAnchorTotal = if ($null -ne $prevDayRec.PSObject.Properties['daangnAnchorTotal'] -and [int]$prevDayRec.daangnAnchorTotal -gt 0) {
-        [int]$prevDayRec.daangnAnchorTotal
-    } else {
-        [int]$prevDayRec.daangnCarsCount
-    }
-    $daangnAnchorActiveSample = if ($null -ne $prevDayRec.PSObject.Properties['daangnAnchorActiveSample'] -and [int]$prevDayRec.daangnAnchorActiveSample -gt 0) {
-        [int]$prevDayRec.daangnAnchorActiveSample
-    } else {
-        $daangnActiveSample
-    }
-    $daangnTotal = if ($daangnAnchorActiveSample -gt 0 -and $daangnActiveSample -gt 0) {
-        [int][math]::Round($daangnAnchorTotal * ($daangnActiveSample / [double]$daangnAnchorActiveSample))
-    } else {
-        $daangnAnchorTotal
-    }
-}
-
-$daangnDomTotalEst = [int][math]::Round($daangnTotal * ($daangnPortfolio.domesticRatio / 100.0))
-$daangnImpTotalEst = $daangnTotal - $daangnDomTotalEst
-$daangnOnSaleEst = [int][math]::Round($daangnTotal * $daangnOnSaleRatio)
-$daangnTradedEst = $daangnTotal - $daangnOnSaleEst
-
-$daangnSnap = Compare-And-SaveSnapshot "daangn" $daangnSitemapIds.ToArray()
-$daangnNewToday = $daangnSampleNew24h
-$daangnSoldToday = if ($hasPrevDaangnCsv -and $daangnSampleTotal -gt 0 -and $daangnNewlyTraded24h -gt 0) {
-    [int][math]::Round($daangnNewlyTraded24h * ($daangnTotal / [double]$daangnSampleTotal))
-} else {
-    $daangnSampleTraded
-}
+$daangnPersonalRatio = if ($daangnAllOnSale -gt 0 -and $daangnPersonalOnSale -gt 0) { $daangnPersonalOnSale / [double]$daangnAllOnSale } else { 0.33 }
+$daangnSnap = Compare-And-SaveSnapshot "daangn_car_v2" $daangnSitemapIds.ToArray()
+$daangnNewToday = if ($null -ne $daangnSnap.NewFromDiff) { [int][math]::Round($daangnSnap.NewFromDiff * $daangnPersonalRatio) } else { 0 }
+$daangnSoldToday = if ($null -ne $daangnSnap.SoldFromDiff) { [int][math]::Round($daangnSnap.SoldFromDiff * $daangnPersonalRatio) } else { 0 }
 $daangnTurnoverPct = if ($daangnTotal -gt 0) { [math]::Round(($daangnSoldToday / $daangnTotal) * 100, 2) } else { 0 }
 
 # ==============================================================================
@@ -647,16 +586,16 @@ try {
     $uaEncar = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     $resDom = & $CurlBin -s -L --max-time 25 -A $uaEncar -H "Accept-Language: ko-KR,ko;q=0.9" -H "Referer: http://www.encar.com/" "https://api.encar.com/search/car/list/general?count=true&q=(And.Hidden.N._.CarType.Y._.Separation.A.)" | ConvertFrom-Json
     $encarPersonalDom = [int]$resDom.Count
-    for ($offset = 0; $offset -le $encarPersonalDom; $offset += 500) {
-        $u = "https://api.encar.com/search/car/list/general?count=true&q=(And.Hidden.N._.CarType.Y._.Separation.A.)&sr=%7CModifiedDate%7C$offset%7C500"
+    for ($offset = 0; $offset -lt $encarPersonalDom; $offset += 200) {
+        $u = "https://api.encar.com/search/car/list/general?count=true&q=(And.Hidden.N._.CarType.Y._.Separation.A.)&sr=%7CModifiedDate%7C$offset%7C200"
         $b = & $CurlBin -s -L --max-time 25 -A $uaEncar -H "Accept-Language: ko-KR,ko;q=0.9" -H "Referer: http://www.encar.com/" $u | ConvertFrom-Json
         if ($b.SearchResults) { $encarDomItems.AddRange($b.SearchResults) }
     }
 
     $resImp = & $CurlBin -s -L --max-time 25 -A $uaEncar -H "Accept-Language: ko-KR,ko;q=0.9" -H "Referer: http://www.encar.com/" "https://api.encar.com/search/car/list/general?count=true&q=(And.Hidden.N._.CarType.N._.Separation.A.)" | ConvertFrom-Json
     $encarPersonalImp = [int]$resImp.Count
-    for ($offset = 0; $offset -le $encarPersonalImp; $offset += 500) {
-        $u = "https://api.encar.com/search/car/list/general?count=true&q=(And.Hidden.N._.CarType.N._.Separation.A.)&sr=%7CModifiedDate%7C$offset%7C500"
+    for ($offset = 0; $offset -lt $encarPersonalImp; $offset += 200) {
+        $u = "https://api.encar.com/search/car/list/general?count=true&q=(And.Hidden.N._.CarType.N._.Separation.A.)&sr=%7CModifiedDate%7C$offset%7C200"
         $b = & $CurlBin -s -L --max-time 25 -A $uaEncar -H "Accept-Language: ko-KR,ko;q=0.9" -H "Referer: http://www.encar.com/" $u | ConvertFrom-Json
         if ($b.SearchResults) { $encarImpItems.AddRange($b.SearchResults) }
     }
@@ -884,7 +823,7 @@ $kbTurnoverPct = if ($kbDirectTotal -gt 0) { [math]::Round(($kbSoldToday / $kbDi
 # 5. VERIFY 4-PLATFORM COMPLETENESS & PERSIST SNAPSHOTS + RAW CSV/JSON
 # ==============================================================================
 $daangnSidoCount = @($daangnNormItems | ForEach-Object { $_.sido } | Select-Object -Unique).Count
-$isDaangnHealthy = ($daangnActiveSample -ge 5000 -and $daangnSidoCount -ge 12 -and $daangnTotal -ge 20000)
+$isDaangnHealthy = ($daangnActiveSample -ge 300 -and $daangnSidoCount -ge 12 -and $daangnTotal -ge 10000)
 
 $recordSource = "auto"
 if ((-not $isDaangnHealthy) -or $kcarTotalCount -le 0 -or $encarPersonalTotal -le 0 -or $kbDirectTotal -le 0) {
